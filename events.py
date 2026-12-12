@@ -75,7 +75,7 @@ class CodexBanners:
         now = time.monotonic()
         while self.waiting and now - self.waiting[0][0] > 12:
             self.waiting.popleft()
-        # Only compare normalized keys. Display both GNOME labels verbatim.
+        # Only compare normalized keys. Summarization happens in the view.
         key = ' '.join(title.split())
         matched = [n for _, ref in self.waiting if (n := ref()) and ' '.join(n.title.split()) == key]
         if not key or len(matched) != 1 or matched[0].body:

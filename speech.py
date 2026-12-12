@@ -1,5 +1,7 @@
 """Speech balloons for the pet, rendered as plain text on an alpha surface."""
 import math
+import re
+import unicodedata
 
 import cairo
 import gi
@@ -8,9 +10,57 @@ gi.require_version('PangoCairo', '1.0')
 from gi.repository import Pango, PangoCairo
 
 from mascot import rgba
+from events import CODEX
 
 PAD, MARGIN, TAIL = 21, 7, 13
 TEXT_WIDTH = 396
+
+
+_ATTENTION = re.compile(
+    r'尚未|未完成|未通过|未能|未解决|未验证|失败|阻塞|无法|报错|受阻|待确认|仍需|'
+    r'需要(?:你|用户|手动|授权)|请(?:你|先|确认|登录|检查|手动|重新)|'
+    r'\b(?:failed|blocked|incomplete|unable|cannot|needs? approval|action required|please)\b', re.I)
+
+
+def codex_summary(body):
+    """Extract a short result from the banner alone. Never infer success."""
+    text = re.sub(r'\[([^\]\n]+)\]\([^)]+\)', r'\1', body)
+    text = text.replace('**', '').replace('\x60', '')
+    sentences = [' '.join(s.split()) for s in
+                 re.split(r'(?<=[。！？!?；;])\s*|(?<=\.)\s+|\n+', text) if s.strip()]
+    if not sentences:
+        return ''
+
+    def width(s):
+        return sum(2 if unicodedata.east_asian_width(ch) in 'WF' else 1 for ch in s)
+
+    def excerpt(s, limit):
+        if width(s) <= limit:
+            return s
+        if _ATTENTION.search(s):
+            parts = re.split(r'[，,]', s)
+            start = next((i for i, part in enumerate(parts) if _ATTENTION.search(part)), 0)
+            if start:
+                s = '，'.join(parts[start:]).strip()
+                if width(s) <= limit:
+                    return s
+        used = 0
+        for i, ch in enumerate(s):
+            used += width(ch)
+            if used > limit-2:
+                return s[:i].rstrip() + '…'
+        return s
+
+    compact = ' '.join(text.split())
+    if width(compact) <= 116:
+        return compact
+    important = [s for s in sentences if _ATTENTION.search(s)]
+    if important:
+        first = excerpt(important[0], 76 if len(important)>1 else 116)
+        if len(important) > 1 and important[-1] != important[0]:
+            return first + ' ' + excerpt(important[-1], 115-width(first))
+        return first
+    return excerpt(' '.join(sentences[:2]), 116)
 
 
 def _layout(c, text, size, weight, width):
@@ -21,7 +71,7 @@ def _layout(c, text, size, weight, width):
     layout.set_width(width * Pango.SCALE)
     layout.set_wrap(Pango.WrapMode.WORD_CHAR)
     layout.set_spacing(2 * Pango.SCALE)
-    # GNOME has already produced the visible text. Never parse it as markup.
+    # Never parse notification text as markup.
     layout.set_text(text, -1)
     return layout
 
@@ -82,8 +132,15 @@ class Speech:
     def __init__(self, source, title, body):
         self.content = source, title, body
         c = cairo.Context(cairo.ImageSurface(cairo.FORMAT_ARGB32, 1, 1))
+        if source == CODEX:
+            body = codex_summary(body)
         self.title = _layout(c, title, 18, 'Bold', TEXT_WIDTH-26)
         self.body = _layout(c, body, 16, 'Regular', TEXT_WIDTH)
+        if source == CODEX:
+            for layout, lines in ((self.title, 2), (self.body, 3)):
+                layout.set_single_paragraph_mode(True)
+                layout.set_ellipsize(Pango.EllipsizeMode.END)
+                layout.set_height(-lines)
         self.scroll = 0
         self.tail = 'bottom'
 

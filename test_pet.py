@@ -104,7 +104,7 @@ class Events(unittest.TestCase):
             self.assertFalse(queue.match('测试', '超时'))
         self.assertFalse(queue.waiting)
 
-    def test_exact_banner_text(self):
+    def test_exact_banner_capture(self):
         from speech import Speech
         title = '测试  原文'
         for body in ['ChatGPT finished a turn.', 'Turn complete', title,
@@ -113,11 +113,36 @@ class Events(unittest.TestCase):
             notice = Notice(CODEX, '测试 原文')
             queue.expect(notice)
             self.assertTrue(queue.match(title, body))
-            balloon = Speech(notice.source, notice.title, notice.body)
-            self.assertEqual(balloon.title.get_text(), title)
-            self.assertEqual(balloon.body.get_text(), body)
+            self.assertEqual((notice.title, notice.body), (title, body))
+            ag_body = 'Agent finished: ' + body
+            balloon = Speech(AG, AG, ag_body)
+            self.assertEqual(balloon.title.get_text(), AG)
+            self.assertEqual(balloon.body.get_text(), ag_body)
             self.assertFalse(balloon.title.is_ellipsized())
             self.assertFalse(balloon.body.is_ellipsized())
+
+    def test_codex_summary(self):
+        from types import SimpleNamespace
+        from speech import Speech
+        area = SimpleNamespace(x=0, y=0, width=1850, height=1080)
+        examples = [
+            ('已完成。', '已完成。'),
+            ('**完成** [报告](file:///a) 已保存。', '完成 报告 已保存。'),
+            ('接口改动完成。'+'已完成样式调整。'*30+'发布失败，需要你重新登录。', '发布失败，需要你重新登录。'),
+            ('Build complete. '+'Tests passed. '*24+'Deployment blocked. Please log in.', 'Please log in.'),
+            ('实现了角色切换。全部 12 项测试通过。'+'后续详情。'*50, '全部 12 项测试通过。'),
+            ('信息'*500, '…'),
+        ]
+        for raw, expected in examples:
+            with self.subTest(expected=expected):
+                balloon = Speech(CODEX, '任务'*90, raw)
+                balloon.place(area, 1200,840,120,128)
+                self.assertIn(expected, balloon.body.get_text())
+                self.assertLessEqual(balloon.title.get_line_count(), 2)
+                self.assertLessEqual(balloon.body.get_line_count(), 3)
+                self.assertLessEqual(len(balloon.body.get_text()), 116)
+                self.assertEqual(balloon.overflow, 0)
+                self.assertEqual(balloon.content[2], raw)
 
     def test_speech_edges(self):
         from speech import Speech
@@ -188,7 +213,8 @@ class Events(unittest.TestCase):
             self.assertTrue(c.events.codex_banners.match('气泡测试', body))
             self.until(lambda: c.bubble.get_mapped())
             self.assertEqual(c.speech.content, (CODEX, '气泡测试', body))
-            self.assertEqual(c.speech.body.get_text(), body)
+            self.assertEqual(c.speech.body.get_text(), '这次通知里的 原文 保留摘要。')
+            self.assertLessEqual(c.speech.body.get_line_count(), 3)
             self.assertFalse(c.bubble.get_accept_focus())
             self.assertTrue(c.bubble.get_window().get_pass_through())
             self.assertNotIn('气泡测试', c.status())

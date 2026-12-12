@@ -229,8 +229,7 @@ class Windows:
 
     def show_bubble(self):
         notice = self.player.notice
-        # A Codex dispatch may precede the actual banner. Only display the
-        # original labels, never a provisional database name or status.
+        # Wait for a matched banner before presenting any notification text.
         if (not self.cfg['bubble'] or not notice or not notice.body
                 or notice.source not in (CODEX, AG)):
             self.hide_bubble()
