@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+build/
+.venv/
+*.npy
+*.safetensors
+*.mp4
+*.log
+*.sqlite*
+settings.json
+.env*
+*.tmp
+**/rendering.mov
